@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 180" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <style>.light,.dark{display:none}#light:target,#dark:target{display:inline}</style>
+  <defs><g id="motifs">
+    <path d="M23 31h13a5 5 0 0 1 5 5v5a5 5 0 0 1-5 5h-7l-5 4v-4a5 5 0 0 1-6-5v-5a5 5 0 0 1 5-5Zm4 8h5"/>
+    <path d="m100 58 24-9-9 23-5-9-10-5Zm10 5 14-14"/>
+    <path d="M157 112c-13-8-7-15 0-9 6-6 13 1 0 9Zm-63 36 2 5 5 2-5 2-2 5-2-5-5-2 5-2Z"/>
+    <path d="m181 28 6 6m0-6-6 6M37 119l3-6 5 6 6-3m143 37 4-5 5 5"/>
+    <circle cx="69" cy="89" r="2"/><circle cx="123" cy="120" r="2"/><circle cx="176" cy="70" r="2"/><circle cx="13" cy="153" r="2"/>
+  </g></defs>
+  <use class="light" id="light" href="#motifs" stroke="#AA876B" opacity=".20"/>
+  <use class="dark" id="dark" href="#motifs" stroke="#B48B70" opacity=".17"/>
+</svg>

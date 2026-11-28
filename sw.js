@@ -1,7 +1,7 @@
 // Сервис-воркер: держит оболочку приложения в кеше и показывает пуш-уведомления.
-const CACHE = 'apelsin-v7';
+const CACHE = 'apelsin-v8';
 const ASSETS = [
-  './', 'index.html', 'app.css', 'app.js', 'config.js', 'vendor/supabase.js',
+  './', 'index.html', 'app.css', 'theme.js', 'app.js', 'icons/chat-pattern.svg', 'config.js', 'vendor/supabase.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/badge.png',
 ];
 
@@ -13,7 +13,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     for (const key of await caches.keys()) {
-      if (key !== CACHE) await caches.delete(key);
+      if (key.startsWith('apelsin-') && key !== CACHE) await caches.delete(key);
     }
     await self.clients.claim();
   })());

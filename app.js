@@ -50,6 +50,8 @@
     loadingMore: false,
     online: new Set(),
     search: '',
+    filter: 'all',
+    section: 'chats',
     drafts: new Map(),
     pushOn: false,
     pushFailures: 0,
@@ -67,7 +69,7 @@
   // ───────────────────────── Мелкие помощники ─────────────────────────
 
   function show(sectionId) {
-    for (const id of ['setup', 'auth', 'blocked', 'main']) $(id).hidden = id !== sectionId;
+    for (const id of ['launch', 'setup', 'auth', 'blocked', 'main']) $(id).hidden = id !== sectionId;
   }
 
   let toastTimer = null;
@@ -324,8 +326,50 @@
 
   // ───────────────────────── Список чатов ─────────────────────────
 
+  let sectionRequest = 0;
+  function setSection(section) {
+    state.section = section;
+    const request = ++sectionRequest;
+    const chats = section === 'chats';
+    const panel = $('section-panel');
+    for (const id of ['chat-search', 'search-btn', 'new-chat-btn', 'chat-filters', 'chat-list']) $(id).hidden = !chats;
+    $('chat-search').parentElement.hidden = !chats;
+    document.querySelector('.side .bar h2').textContent = { chats: 'Чаты', contacts: 'Контакты', settings: 'Настройки' }[section];
+    for (const name of ['chats', 'contacts', 'settings']) {
+      const tab = $(name + '-tab');
+      if (name === section) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+    }
+    panel.hidden = chats;
+    panel.replaceChildren();
+    if (chats) return;
+    panel.append(h('p', { class: 'list-empty', role: 'status' }, 'Загрузка…'));
+    if (section === 'settings') {
+      settingsModal(request).catch(() => {
+        if (request === sectionRequest) panel.replaceChildren(h('p', { class: 'list-empty' }, 'Не удалось загрузить настройки.'));
+      });
+    } else {
+      refreshProfiles().then(() => {
+        if (request !== sectionRequest || !state.me) return;
+        panel.replaceChildren(peoplePicker({ onPick: startDirect }).el);
+      });
+    }
+  }
+
+  function connectionState(error = false) {
+    const banner = $('connection');
+    banner.hidden = navigator.onLine && !error;
+    banner.textContent = navigator.onLine ? 'Не удалось обновить данные. Попробуй ещё раз.' : 'Нет подключения к интернету';
+    if (navigator.onLine && error) banner.append(' ', h('button', { class: 'btn link', type: 'button', onclick: () => resync() }, 'Повторить'));
+  }
+
+  function setEmojiOpen(open) {
+    $('emoji-list').hidden = !open;
+    $('emoji-btn').setAttribute('aria-expanded', String(open));
+  }
+
   function renderMe() {
-    $('me-btn').replaceChildren(avatar(state.me.id, state.me.name, { small: true }));
+    $('settings-account')?.replaceChildren(avatar(state.me.id, state.me.name), h('strong', null, state.me.name));
   }
 
   function renderChatList() {
@@ -333,6 +377,7 @@
     const query = state.search.trim().toLowerCase();
     const rows = state.chats
       .filter((chat) => chat.is_group || chat.last_message || chat.id === state.chatId)
+      .filter((chat) => state.filter === 'all' || chat.is_group === (state.filter === 'group'))
       .filter((chat) => !query || chatTitle(chat).toLowerCase().includes(query))
       .sort((a, b) => new Date(b.last_message_at) - new Date(a.last_message_at))
       .map((chat) => {
@@ -341,7 +386,7 @@
         if (last && last.sender_id === state.me.id) prefix = 'Ты: ';
         else if (last && chat.is_group) prefix = nameOf(last.sender_id).split(' ')[0] + ': ';
         return h('button', {
-          class: `row${chat.id === state.chatId ? ' active' : ''}`,
+          class: `row${chat.id === state.chatId ? ' active' : ''}${chat.unread > 0 ? ' unread' : ''}`,
           type: 'button',
           onclick: () => openChat(chat.id),
         },
@@ -349,6 +394,7 @@
           h('span', { class: 'row-main' },
             h('span', { class: 'row-top' },
               h('strong', null, chatTitle(chat)),
+              last && last.sender_id === state.me.id && h('span', { class: 'tick', 'aria-label': isReadByOthers(last, chat) ? 'Прочитано' : 'Отправлено' }, isReadByOthers(last, chat) ? '✓✓' : '✓'),
               last && h('time', null, listTime(last.created_at))),
             h('span', { class: 'row-bottom' },
               h('span', { class: 'preview' }, last ? prefix + previewText(last) : 'Сообщений пока нет'),
@@ -360,7 +406,7 @@
       list.replaceChildren(...rows);
     } else {
       list.replaceChildren(h('p', { class: 'list-empty' },
-        query ? 'Ничего не найдено' : 'Чатов пока нет. Нажми «+», чтобы написать коллеге.'));
+        query ? 'Ничего не найдено' : state.filter !== 'all' ? 'В этой категории пока нет чатов.' : 'Чатов пока нет. Нажми «+», чтобы написать коллеге.'));
     }
     updateBadge();
   }
@@ -402,6 +448,8 @@
 
     const wasOpen = !!state.chatId;
     state.chatId = id;
+    setSection('chats');
+    setEmojiOpen(false);
     state.messages = [];
     state.hasMore = false;
     $('main').classList.add('open');
@@ -434,6 +482,7 @@
   }
 
   function closeChat() {
+    setEmojiOpen(false);
     if (state.chatId) state.drafts.set(state.chatId, $('message-input').value);
     clearReply();
     state.chatId = null;
@@ -568,6 +617,7 @@
       state.messages.push(message);
     }
     renderMessages();
+    if (at < 0) $('messages').lastElementChild?.classList.add('new-message');
     if (keepDown || message.sender_id === state.me.id) scrollToBottom();
   }
 
@@ -929,7 +979,7 @@
   function jumpTo(id) {
     const el = $('messages').querySelector(`.msg[data-id="${id}"]`);
     if (!el) return toast('Это сообщение выше, прокрути историю вверх.');
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     el.classList.remove('flash');
     void el.offsetWidth;
     el.classList.add('flash');
@@ -1106,6 +1156,81 @@
     title.focus();
   }
 
+  function chatActions() {
+    const chat = findChat(state.chatId);
+    if (!chat) return;
+    openModal('Действия с чатом', h('div', { class: 'stack' },
+      h('button', { type: 'button', class: 'btn wide', onclick: chatInfoModal }, chat.is_group ? 'Участники группы' : 'Профиль'),
+      h('button', { type: 'button', class: 'btn wide', onclick: () => searchMessages(chat) }, 'Поиск по переписке'),
+      h('button', { type: 'button', class: 'btn wide', onclick: () => chatMedia(chat, 'photo') }, 'Медиа, файлы и ссылки')));
+  }
+
+  function searchMessages(chat) {
+    const input = h('input', { type: 'search', placeholder: 'Текст сообщения', 'aria-label': 'Текст сообщения', required: true, maxlength: '100' });
+    const results = h('div', { class: 'stack', 'aria-live': 'polite' });
+    let request = 0;
+    const form = h('form', {
+      class: 'inline', onsubmit: async (event) => {
+        event.preventDefault();
+        const term = input.value.trim();
+        const current = ++request;
+        if (!term) { results.replaceChildren(); return; }
+        results.textContent = 'Поиск…';
+        const pattern = term.replace(/[\\%_]/g, (char) => '\\' + char);
+        const { data, error } = await sb.from('messages').select('id, body, sender_id, created_at')
+          .eq('chat_id', chat.id).ilike('body', '%' + pattern + '%').order('created_at', { ascending: false }).limit(30);
+        if (current !== request) return;
+        if (error || !data.length) {
+          results.textContent = error ? 'Не удалось выполнить поиск.' : 'Сообщения не найдены.';
+          return;
+        }
+        results.replaceChildren(...data.map((message) => {
+          const loaded = state.messages.some((item) => item.id === message.id);
+          return h('article', { class: 'settings-card search-result' },
+            h('small', { class: 'muted' }, nameOf(message.sender_id) + ' · ' + dayLabel(new Date(message.created_at)) + ' · ' + timeFmt.format(new Date(message.created_at))),
+            h('p', null, linkify(message.body)),
+            loaded && h('button', { type: 'button', class: 'btn link', onclick: () => { closeModal(); jumpTo(message.id); } }, 'Показать в чате'));
+        }));
+      },
+    }, input, h('button', { type: 'submit', class: 'btn primary' }, 'Найти'));
+    openModal('Поиск по переписке', h('div', { class: 'stack' }, form, results));
+  }
+
+  async function chatMedia(chat, category, container) {
+    const results = h('div', { class: category === 'photo' ? 'media-grid' : 'stack', 'aria-live': 'polite' },
+      h('p', { class: 'muted' }, 'Загрузка…'));
+    if (container) container.replaceChildren(results);
+    else {
+      const tabs = h('div', { class: 'filters media-filters', role: 'group', 'aria-label': 'Вложения' },
+        [['photo', 'Фото'], ['file', 'Файлы'], ['link', 'Ссылки']].map(([value, label]) => h('button', {
+          type: 'button', 'aria-pressed': String(value === category), onclick: () => chatMedia(chat, value),
+        }, label)));
+      openModal('Медиа, файлы и ссылки', h('div', { class: 'stack' }, tabs, results));
+    }
+    let query = sb.from('messages').select('sender_id, body, file_path, file_name, file_type')
+      .eq('chat_id', chat.id).order('created_at', { ascending: false }).limit(container ? 6 : 30);
+    if (category === 'link') query = query.ilike('body', '%http%');
+    else {
+      query = query.not('file_path', 'is', null);
+      query = category === 'photo' ? query.like('file_type', 'image/%') : query.not('file_type', 'like', 'image/%');
+    }
+    const { data, error } = await query;
+    if (!results.isConnected) return;
+    if (error || !data.length) {
+      results.replaceChildren(h('p', { class: 'muted' }, error ? 'Не удалось загрузить вложения.' : 'Здесь пока пусто.'));
+      return;
+    }
+    results.replaceChildren(...data.map((message) => {
+      if (category === 'link') return h('p', { class: 'settings-card search-result' }, linkify(message.body));
+      if (category === 'file') return h('button', { type: 'button', class: 'file', onclick: () => downloadFile(message) }, icon('file'), message.file_name || 'Файл');
+      const img = h('img', { alt: message.file_name || 'Фото', loading: 'lazy' });
+      const button = h('button', { type: 'button', class: 'media-thumb', disabled: true,
+        onclick: () => openViewer(img.src, message) }, img);
+      signedUrl(message.file_path).then((url) => { img.src = url; button.disabled = false; }).catch(() => { img.alt = 'Фото недоступно'; });
+      return button;
+    }));
+  }
+
   function chatInfoModal() {
     const chat = state.chatId && findChat(state.chatId);
     if (!chat) return;
@@ -1114,11 +1239,23 @@
       const peer = chatPeer(chat);
       if (!peer) return;
       const online = state.online.has(peer.id);
-      openModal('Профиль', h('div', { class: 'stack center-text' },
-        avatar(peer.id, peer.name),
-        h('h3', null, peer.name),
-        h('p', { class: 'muted' }, [peer.position, peer.department].filter(Boolean).join(', ') || 'Отдел не указан'),
-        h('p', { class: 'muted' }, online ? 'в сети' : lastSeenText(peer.last_seen))));
+      const preview = h('div');
+      const position = [peer.position, peer.department].filter(Boolean).join(' · ');
+      const common = state.chats.filter((item) => item.is_group && item.members?.some((member) => member.user_id === peer.id));
+      const profileCard = h('div', { class: 'stack profile-page' },
+        h('div', { class: 'profile-hero' },
+          avatar(peer.id, peer.name, { online }),
+          h('h2', null, peer.name),
+          h('p', { class: online ? 'online-text' : 'muted' }, online ? 'в сети' : lastSeenText(peer.last_seen))),
+        h('div', { class: 'profile-actions' },
+          h('button', { class: 'btn', type: 'button', onclick: () => searchMessages(chat) }, 'Поиск'),
+          h('button', { class: 'btn', type: 'button', onclick: () => chatMedia(chat, 'photo') }, 'Медиа и файлы')),
+        position && h('section', { class: 'settings-card' }, h('h4', null, 'Сотрудник'), h('p', null, position)),
+        common.length > 0 && h('section', { class: 'settings-card' }, h('h4', null, 'Общие чаты'),
+          common.map((item) => h('button', { class: 'btn link', type: 'button', onclick: () => { closeModal(); openChat(item.id); } }, chatTitle(item)))),
+        h('section', { class: 'settings-card' }, h('h4', null, 'Последние фото'), preview));
+      openModal('Профиль', profileCard);
+      chatMedia(chat, 'photo', preview);
       return;
     }
 
@@ -1209,10 +1346,27 @@
     return 'off';
   }
 
-  async function settingsModal() {
+  async function settingsModal(request = sectionRequest) {
     const me = state.me;
     await refreshProfiles();
-    const body = h('div', { class: 'stack' });
+    if (!me || state.me !== me || state.section !== 'settings' || request !== sectionRequest) return;
+    const account = h('div', { class: 'settings-account', id: 'settings-account' });
+    const appearance = h('div', { class: 'theme-options', role: 'group', 'aria-label': 'Оформление' });
+    const themeButtons = [];
+    for (const [value, label] of [['auto', 'Авто'], ['light', 'Светлая'], ['dark', 'Тёмная']]) {
+      const button = h('button', {
+        type: 'button', class: 'theme-choice', 'data-preview': value,
+        'aria-pressed': String(window.apelsinTheme.choice === value),
+        onclick: () => {
+          window.apelsinTheme.set(value);
+          for (const item of themeButtons) item.setAttribute('aria-pressed', String(item === button));
+        },
+      }, h('span', { class: 'theme-sample', 'aria-hidden': 'true' }), label);
+      themeButtons.push(button);
+      appearance.append(button);
+    }
+    const body = h('div', { class: 'stack settings-page' }, account,
+      h('section', { class: 'settings-card' }, h('h4', null, 'Оформление'), appearance));
 
     // Профиль
     const name = h('input', { type: 'text', maxlength: '60', value: me.name, 'aria-label': 'Имя и фамилия' });
@@ -1220,7 +1374,7 @@
     const department = h('input', { type: 'text', maxlength: '60', value: me.department, list: 'departments', placeholder: 'Например: Склад' });
     const position = h('input', { type: 'text', maxlength: '60', value: me.position, placeholder: 'Например: Продавец' });
     body.append(
-      h('h4', null, 'Профиль'),
+      h('section', { class: 'settings-card' }, h('h4', null, 'Редактировать профиль'),
       h('label', { class: 'field' }, h('span', null, 'Имя и фамилия'), name),
       h('label', { class: 'field' }, h('span', null, 'Отдел'), department),
       h('datalist', { id: 'departments' }, departments.map((d) => h('option', { value: d }))),
@@ -1237,7 +1391,7 @@
           renderMe();
           toast('Сохранено');
         },
-      }, 'Сохранить'));
+      }, 'Сохранить')));
 
     // Уведомления
     const status = pushStatus();
@@ -1248,9 +1402,10 @@
       unsupported: 'Этот браузер не умеет показывать уведомления.',
       'ios-install': 'На iPhone уведомления работают только из приложения на экране «Домой». Как добавить, написано ниже.',
     };
-    body.append(h('h4', null, 'Уведомления'), h('p', { class: 'muted' }, pushTexts[status]));
+    const notifications = h('section', { class: 'settings-card' }, h('h4', null, 'Уведомления'), h('p', { class: 'muted' }, pushTexts[status]));
+    body.append(notifications);
     if (status === 'off') {
-      body.append(h('button', {
+      notifications.append(h('button', {
         class: 'btn wide', type: 'button',
         onclick: async (event) => {
           event.target.disabled = true;
@@ -1323,7 +1478,9 @@
       onclick: () => { closeModal(); logout(); },
     }, 'Выйти из аккаунта'));
 
-    openModal('Настройки', body);
+    if (request !== sectionRequest || state.me !== me) return;
+    $('section-panel').replaceChildren(body);
+    renderMe();
   }
 
   // ───────────────────────── Уведомления ─────────────────────────
@@ -1488,7 +1645,8 @@
     if (!state.me) return;
     try {
       await Promise.all([loadChats(), loadProfiles()]);
-    } catch (error) { return; }
+    } catch (error) { connectionState(true); return; }
+    connectionState();
     renderChatList();
     renderChatHeader();
     const id = state.chatId;
@@ -1552,6 +1710,11 @@
 
       await Promise.all([loadProfiles(), loadChats()]);
       show('main');
+      state.filter = 'all';
+      $('chat-search').value = '';
+      for (const button of $('chat-filters').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.filter === 'all'));
+      setSection('chats');
+      connectionState();
       renderMe();
       renderChatList();
       subscribe();
@@ -1602,7 +1765,36 @@
     $('auth-switch').addEventListener('click', () => setAuthMode(authMode === 'login' ? 'register' : 'login'));
     $('blocked-logout').addEventListener('click', logout);
 
-    $('me-btn').addEventListener('click', settingsModal);
+    for (const name of ['chats', 'contacts', 'settings']) {
+      $(name + '-tab').addEventListener('click', () => {
+        if (name !== state.section) setSection(name);
+      });
+    }
+    $('search-btn').addEventListener('click', () => $('chat-search').focus());
+    $('chat-filters').addEventListener('click', (event) => {
+      const selected = event.target.closest('[data-filter]');
+      if (!selected) return;
+      state.filter = selected.dataset.filter;
+      for (const button of $('chat-filters').querySelectorAll('button')) {
+        button.setAttribute('aria-pressed', String(button === selected));
+      }
+      renderChatList();
+    });
+    $('chat-menu').addEventListener('click', chatActions);
+    $('emoji-btn').addEventListener('click', () => setEmojiOpen($('emoji-list').hidden));
+    for (const emoji of ['😀', '😂', '😊', '😍', '👍', '❤️', '🔥', '🎉', '🙏', '👋', '🤝', '✅', '📷', '🍊', '✨', '😅']) {
+      $('emoji-list').append(h('button', {
+        type: 'button', class: 'icon-btn',
+        onclick: () => {
+          const input = $('message-input');
+          if (input.value.length - (input.selectionEnd - input.selectionStart) + emoji.length > input.maxLength) return;
+          input.setRangeText(emoji, input.selectionStart, input.selectionEnd, 'end');
+          setEmojiOpen(false);
+          input.focus();
+          autosize();
+        },
+      }, emoji));
+    }
     $('new-chat-btn').addEventListener('click', newChatModal);
     $('chat-search').addEventListener('input', (event) => { state.search = event.target.value; renderChatList(); });
     $('chat-head').addEventListener('click', chatInfoModal);
@@ -1725,15 +1917,14 @@
     box.addEventListener('touchcancel', endSwipe, { passive: true });
 
     $('viewer').addEventListener('click', (event) => { if (event.target === $('viewer')) $('viewer').close(); });
-    // iPhone не слушается запрета на увеличение страницы, поэтому щипок гасим вручную.
-    document.addEventListener('gesturestart', (event) => event.preventDefault());
     $('modal').addEventListener('click', (event) => { if (event.target === $('modal')) closeModal(); });
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') { heartbeat(); resync(); }
     });
     window.addEventListener('focus', markRead);
-    window.addEventListener('online', resync);
+    window.addEventListener('offline', () => connectionState());
+    window.addEventListener('online', () => { connectionState(); resync(); });
 
     // На телефоне клавиатура перекрывает экран: подгоняем высоту под видимую область.
     if (window.visualViewport) {

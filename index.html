@@ -2,11 +2,10 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Апельсин</title>
   <meta name="description" content="Рабочий мессенджер">
-  <meta name="theme-color" content="#f27a1a" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#17181b" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#FAF8F6">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Апельсин">
@@ -15,8 +14,13 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="app.css">
+  <script src="theme.js"></script>
 </head>
 <body>
+
+  <section id="launch" class="center" aria-live="polite">
+    <div class="launch-brand"><img class="logo" src="icons/icon.svg" alt=""><strong>Апельсин</strong><p class="muted">Подключаемся…</p></div>
+  </section>
 
   <!-- База ещё не подключена -->
   <section id="setup" class="center" hidden>
@@ -69,16 +73,29 @@
   <div id="main" class="main" hidden>
     <aside class="side">
       <header class="bar">
-        <button class="icon-btn avatar-btn" id="me-btn" type="button" aria-label="Профиль и настройки"></button>
+        <img class="brand-mark" src="icons/icon.svg" alt="Апельсин">
         <h2>Чаты</h2>
+        <button class="icon-btn" id="search-btn" type="button" aria-label="Поиск по чатам"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/></svg></button>
         <button class="icon-btn" id="new-chat-btn" type="button" aria-label="Новый чат">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
         </button>
       </header>
       <div class="search">
-        <input id="chat-search" type="search" placeholder="Поиск" aria-label="Поиск по чатам">
+        <input id="chat-search" type="search" placeholder="Поиск в чатах" aria-label="Поиск по чатам">
       </div>
+      <div class="filters" id="chat-filters" role="group" aria-label="Категории чатов">
+        <button type="button" data-filter="all" aria-pressed="true">Все</button>
+        <button type="button" data-filter="direct" aria-pressed="false">Личные</button>
+        <button type="button" data-filter="group" aria-pressed="false">Группы</button>
+      </div>
+      <p id="connection" class="connection" role="status" hidden></p>
       <div class="list" id="chat-list"></div>
+      <div class="list section-panel" id="section-panel" hidden></div>
+      <nav class="tab-bar" aria-label="Разделы мессенджера">
+        <button id="chats-tab" type="button" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.5-4A8.5 8.5 0 1 1 20.5 11.5Z"/><path d="M8.5 11.5h7"/></svg><span>Чаты</span></button>
+        <button id="contacts-tab" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/></svg><span>Контакты</span></button>
+        <button id="settings-tab" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14"/><path d="M9 4v4m6 2v4m-5 2v4"/></svg><span>Настройки</span></button>
+      </nav>
     </aside>
 
     <section class="chat">
@@ -98,6 +115,7 @@
               <small id="chat-status"></small>
             </span>
           </button>
+          <button class="icon-btn" id="chat-menu" type="button" aria-label="Действия с чатом"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="3"/></svg></button>
         </header>
         <div class="messages" id="messages"></div>
         <div class="reply-bar" id="reply-bar" hidden>
@@ -110,12 +128,16 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
           </button>
         </div>
+        <div id="emoji-list" class="emoji-list" role="group" aria-label="Эмодзи" hidden></div>
         <form class="composer" id="composer">
           <button class="icon-btn" id="attach-btn" type="button" aria-label="Прикрепить файл">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5l-8.2 8.2a5 5 0 01-7.1-7.1l8.6-8.6a3.4 3.4 0 014.8 4.8l-8.5 8.5a1.8 1.8 0 01-2.5-2.5l7.8-7.8"/></svg>
           </button>
           <input id="file-input" type="file" multiple hidden>
-          <textarea id="message-input" rows="1" placeholder="Сообщение" maxlength="4000" aria-label="Сообщение"></textarea>
+          <div class="composer-field">
+            <textarea id="message-input" rows="1" placeholder="Сообщение" maxlength="4000" aria-label="Сообщение"></textarea>
+            <button class="icon-btn" id="emoji-btn" type="button" aria-label="Выбрать эмодзи" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9 14a3.5 3.5 0 0 0 6 0M9 10h.01M15 10h.01"/></svg></button>
+          </div>
           <button class="icon-btn send" id="send-btn" type="submit" aria-label="Отправить">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-3-7-7-1z"/></svg>
           </button>
