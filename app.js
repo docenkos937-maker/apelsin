@@ -394,7 +394,7 @@
           h('span', { class: 'row-main' },
             h('span', { class: 'row-top' },
               h('strong', null, chatTitle(chat)),
-              last && last.sender_id === state.me.id && h('span', { class: 'tick', 'aria-label': isReadByOthers(last, chat) ? 'Прочитано' : 'Отправлено' }, isReadByOthers(last, chat) ? '✓✓' : '✓'),
+              last && !last.pending && !last.failed && last.sender_id === state.me.id && h('span', { class: 'tick', 'aria-label': isReadByOthers(last, chat) ? 'Прочитано' : 'Отправлено' }, isReadByOthers(last, chat) ? '✓✓' : '✓'),
               last && h('time', null, listTime(last.created_at))),
             h('span', { class: 'row-bottom' },
               h('span', { class: 'preview' }, last ? prefix + previewText(last) : 'Сообщений пока нет'),
@@ -1052,6 +1052,7 @@
 
   function openModal(title, content) {
     const modal = $('modal');
+    modal.classList.toggle('profile-modal', content.classList.contains('profile-page'));
     const close = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Закрыть', onclick: closeModal });
     close.innerHTML = ICONS.close;
     modal.replaceChildren(
@@ -1418,19 +1419,21 @@
 
     // Установка на телефон
     if (!isStandalone()) {
-      body.append(
+      body.append(h('section', { class: 'settings-card' },
         h('h4', null, 'Приложение на телефоне'),
         h('p', { class: 'muted' }, isIOS
           ? 'Открой этот сайт в Safari, нажми «Поделиться» и выбери «На экран „Домой“». Мессенджер появится среди приложений.'
-          : 'В меню браузера (три точки) выбери «Установить приложение» или «Добавить на главный экран».'));
+          : 'В меню браузера (три точки) выбери «Установить приложение» или «Добавить на главный экран».')));
     }
 
     // Администратор
     if (me.is_admin) {
       const { data: info } = await sb.rpc('admin_info');
+      const admin = h('section', { class: 'settings-card' });
+      body.append(admin);
       const code = info ? info.invite_code : '';
       const link = `${location.origin}${location.pathname}?invite=${encodeURIComponent(code)}`;
-      body.append(
+      admin.append(
         h('h4', null, 'Приглашение коллег'),
         h('p', { class: 'muted' }, 'Отправь коллеге ссылку: код подставится сам. Или продиктуй код.'),
         h('div', { class: 'inline' },
@@ -1479,6 +1482,11 @@
     }, 'Выйти из аккаунта'));
 
     if (request !== sectionRequest || state.me !== me) return;
+    const settingsIcons = ['◐', '◎', '♢', '↗', '◇'];
+    for (const [index, heading] of [...body.querySelectorAll('.settings-card > h4')].entries()) {
+      const mark = settingsIcons[index % settingsIcons.length];
+      heading.prepend(h('span', { class: 'settings-mark', 'aria-hidden': 'true' }, mark));
+    }
     $('section-panel').replaceChildren(body);
     renderMe();
   }
@@ -1613,6 +1621,7 @@
       chat.unread = 0; // прочитано на другом устройстве
       renderChatList();
     }
+    if (row.user_id !== state.me.id && chat.last_message?.sender_id === state.me.id) renderChatList();
     if (row.chat_id === state.chatId) updateTicks();
   }
 
